@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128;
+    }
+    
+    function incoming() {
+      return request.resource.data;
+    }
+    
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidRoom(data) {
+      return data.keys().hasAll(['hostId', 'activeGameId', 'status', 'createdAt'])
+        && data.keys().size() == 4
+        && data.hostId is string
+        && data.hostId.size() <= 128
+        && data.activeGameId is string
+        && data.status in ['waiting', 'playing']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll(['name', 'joinedAt'])
+        && data.keys().size() == 2
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 20
+        && data.joinedAt is timestamp;
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId);
+      allow list: if false; // Don't allow listing all rooms
+
+      allow create: if isValidId(roomId) && isValidRoom(incoming());
+        
+      allow update: if isValidId(roomId)
+        && isValidRoom(incoming())
+        && incoming().diff(existing()).affectedKeys().hasAny(['activeGameId', 'status'])
+        && incoming().hostId == existing().hostId
+        && incoming().createdAt == existing().createdAt;
+        
+      match /players/{playerId} {
+        allow get: if isValidId(playerId);
+        allow list: if true; // Allow listing players in a room
+        allow write: if isValidId(playerId) && isValidPlayer(incoming());
+      }
+    }
+    
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
